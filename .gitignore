@@ -32,3 +32,4 @@ appsettings.*.local.json
 # NCIC source artifacts
 src/Resources/*.pdf
 src/Resources/*.txt
+/src/Resources/ReseedToImportState.sql
