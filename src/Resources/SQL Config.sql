@@ -23,19 +23,6 @@ DECLARE @sql nvarchar(max) = N'CREATE SCHEMA ' + @schemaNameQuoted
 IF NOT EXISTS(SELECT * FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = @schemaName)
 EXEC sp_ExecuteSql @sql
 
----- IF Needed to clean house...
---SET @sql = ''
---SELECT @sql +=
---'DROP TABLE ' + QUOTENAME(s.name) + '.' + QUOTENAME(t.name) + ';' + CHAR(13) + CHAR(10)
---FROM sys.tables t
---INNER JOIN sys.schemas s
---ON t.schema_id = s.schema_id
---WHERE s.name = @schemaName
---ORDER BY t.name;
-
---EXEC sp_executesql @sql;
-
-
 -- Import using Task / Flat file import into new schema for this version
 --      Adjust all string types to nvarchar(max), and all numbers to int for now.
 --      Optionally update ints to other types when actual ranges are known.
@@ -128,7 +115,11 @@ CREATE TABLE ' + @schemaNameQuoted + '.NCICCodesNew
     [CategoryDescription] [nvarchar]('' + CAST(ISNULL(CategoryDescriptionLen, 100) AS varchar(10)) + '') NULL,
     [Code] [nvarchar]('' + CAST(ISNULL(CodeLen, 5) AS varchar(10)) + '') NULL,
     [Description] [nvarchar]('' + CAST(ISNULL(DescriptionLen, 100) AS varchar(10)) + '') NULL,
-    [Comment] [nvarchar]('' + CAST(ISNULL(CommentLen, 100) AS varchar(10)) + '') NULL
+    [Comment] [nvarchar]('' + CAST(ISNULL(CommentLen, 100) AS varchar(10)) + '') NULL,
+    [CreatedDate] [datetime] NOT NULL DEFAULT(GetDate()),
+    [CreatedBy] [bigint] NOT NULL DEFAULT(-1),
+    [ModifiedDate] [datetime] NULL,
+    [ModifiedBy] [bigint] NULL
 )
 ON [PRIMARY]''
 FROM Data;
@@ -197,69 +188,14 @@ ORDER BY
 IF EXISTS(SELECT [TABLE_NAME] FROM INFORMATION_SCHEMA.TABLES WHERE [TABLE_SCHEMA] = ''' + @schemaName + ''' AND [TABLE_NAME] = ''NCICCodesTemp'')
 DROP TABLE ' + @schemaNameQuoted + '.NCICCodesTemp
 
--- Drop any existing raw legacy table for this version
-IF EXISTS(SELECT [TABLE_NAME] FROM INFORMATION_SCHEMA.TABLES WHERE [TABLE_SCHEMA] = ''' + @schemaName + ''' AND [TABLE_NAME] = ''NCICCodesRaw'')
-DROP TABLE ' + @schemaNameQuoted + '.NCICCodesRaw
-
 -- Rename the deep import table to the versioned (raw) name
-EXEC sp_rename ''' + @schemaName + '.NCICCodes'', ''NCICCodesRaw'';
+DROP TABLE ' + @schemaNameQuoted + '.NCICCodes;
 
 -- Rename the newly created table to the proper version name
-EXEC sp_rename ''' + @schemaName + '.NCICCodesNew'', ''NCICCodes''';
+EXEC sp_rename ''' + @schemaName + '.NCICCodesNew'', ''NCICCodes''
+
+CREATE NONCLUSTERED INDEX [IX_' + @schemaName + '.NCICCodes] ON 
+' + @schemaNameQuoted + '.NCICCodes(SubSectionName) INCLUDE ([Code], [Description], [Comment])
+';
 
 EXEC sp_executesql @sql
-
-SET @sql = '
-IF EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.Tables WHERE TABLE_SCHEMA = ''' + @schemaName + ''' AND TABLE_NAME = ''NCICSectionToTableMap'')
-DROP TABLE ' + @schemaNameQuoted + '.NCICSectionToTableMap
-
-;WITH DistinctData AS
-(
-    SELECT DISTINCT
-        SectionName,
-        SubSectionName,
-        TableName =
-            REPLACE(TRIM(LEFT(SectionName, CHARINDEX(''Codes'', SectionName)-1)), '' '', ''_'')
-            + ''_''
-            + REPLACE(LEFT(SubSectionName, CHARINDEX('' - '', SubSectionName)), ''.'', ''_''),
-        CodeStart = CHARINDEX(''('', SubSectionName)
-    FROM NCIC_2026_0630.NCICCodes
-    WHERE NOT SubsectionName LIKE ''%Usage''
-), CodedData AS 
-(
-    SELECT 
-        SectionName,
-        SubSectionName,
-        TableName,
-        CodeStart,
-        CodeEnd = CHARINDEX('')'', SubSectionName, CodeStart)
-    FROM DistinctData
-)
-SELECT
-    Id = ROW_NUMBER() OVER (ORDER BY SectionName, SubSectionName),
-    SectionName,
-    SubSectionName,
-    TableName = TRIM(TableName) + CASE WHEN CodeStart > 0 THEN
-                                ''_'' + TRIM(REPLACE(REPLACE(SUBSTRING(SubSectionName, CodeStart+1, CodeEnd-CodeStart-1),'','',''''),'' '',''_''))
-                            ELSE ''''
-                            END
-INTO ' + @schemaName + '.NCICSectionToTableMap
-FROM CodedData;'
-
-EXEC sp_executesql @sql
-
-SET @sql = '
-ALTER TABLE ' + @schemaNameQuoted + '.NCICSectionToTableMap
-ALTER COLUMN [Id] bigint NOT NULL;'
-
-EXEC sp_executesql @sql
-
-SET @sql = '
-ALTER TABLE NCIC_2026_0630.NCICSectionToTableMap
-ADD CONSTRAINT PK_NCICSectionToTableMap 
-PRIMARY KEY CLUSTERED ([Id] ASC);'
-
-EXEC sp_executesql @sql
-
-
-
