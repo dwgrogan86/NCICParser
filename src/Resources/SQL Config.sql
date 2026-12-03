@@ -23,13 +23,13 @@ DECLARE @sql nvarchar(max) = N'CREATE SCHEMA ' + @schemaNameQuoted
 IF NOT EXISTS(SELECT * FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = @schemaName)
 EXEC sp_ExecuteSql @sql
 
--- IF Needed to clean house...
+---- IF Needed to clean house...
 --SET @sql = ''
 --SELECT @sql +=
---    'DROP TABLE ' + QUOTENAME(s.name) + '.' + QUOTENAME(t.name) + ';' + CHAR(13) + CHAR(10)
+--'DROP TABLE ' + QUOTENAME(s.name) + '.' + QUOTENAME(t.name) + ';' + CHAR(13) + CHAR(10)
 --FROM sys.tables t
 --INNER JOIN sys.schemas s
---    ON t.schema_id = s.schema_id
+--ON t.schema_id = s.schema_id
 --WHERE s.name = @schemaName
 --ORDER BY t.name;
 
@@ -221,17 +221,30 @@ DROP TABLE ' + @schemaNameQuoted + '.NCICSectionToTableMap
         TableName =
             REPLACE(TRIM(LEFT(SectionName, CHARINDEX(''Codes'', SectionName)-1)), '' '', ''_'')
             + ''_''
-            + REPLACE(LEFT(SubSectionName, CHARINDEX('' - '', SubSectionName)), ''.'', ''_'')
-    FROM ' + @schemaNameQuoted + '.NCICCodes
+            + REPLACE(LEFT(SubSectionName, CHARINDEX('' - '', SubSectionName)), ''.'', ''_''),
+        CodeStart = CHARINDEX(''('', SubSectionName)
+    FROM NCIC_2026_0630.NCICCodes
     WHERE NOT SubsectionName LIKE ''%Usage''
+), CodedData AS 
+(
+    SELECT 
+        SectionName,
+        SubSectionName,
+        TableName,
+        CodeStart,
+        CodeEnd = CHARINDEX('')'', SubSectionName, CodeStart)
+    FROM DistinctData
 )
 SELECT
     Id = ROW_NUMBER() OVER (ORDER BY SectionName, SubSectionName),
     SectionName,
     SubSectionName,
-    TableName = TRIM(TableName)
-INTO ' + @schemaNameQuoted + '.NCICSectionToTableMap
-FROM DistinctData;'
+    TableName = TRIM(TableName) + CASE WHEN CodeStart > 0 THEN
+                                ''_'' + TRIM(REPLACE(REPLACE(SUBSTRING(SubSectionName, CodeStart+1, CodeEnd-CodeStart-1),'','',''''),'' '',''_''))
+                            ELSE ''''
+                            END
+INTO ' + @schemaName + '.NCICSectionToTableMap
+FROM CodedData;'
 
 EXEC sp_executesql @sql
 
