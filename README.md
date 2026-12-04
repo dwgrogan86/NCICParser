@@ -38,7 +38,9 @@ NCICParser handles these cases automatically through a combination of document s
 
 ### First
 
-Install Poppler (`pdftotext`) separately. A VS Code package manager installation is one option; any working Poppler installation can be used.
+Install Poppler (`pdftotext`) separately. A VS Code package manager installation is one option; any working Poppler installation can be used. 
+
+-You will need this path as an argument to execute the parser.
 
 The parser expects a layout-preserved text file created by converting the NCIC Code Manual PDF to text with the `pdftotext` utility and the `-layout` option.
 The `-layout` option preserves form-feed characters and fixed-width column spacing used by the parser to identify section, page, and column boundaries.
@@ -50,9 +52,10 @@ https://archive.org/details/NCICCodeManual2026/NCIC-Code-Manual-June-2026/
 
 Text versions supplied by Internet Archive may not preserve the required formatting. Download the PDF and convert it locally:
 
-```bash
-pdftotext -layout NCIC-Code-Manual-June-2026.pdf NCIC-Code-Manual-June-2026.txt
+```terminal
+NCICParser "[manual pdf path]" "[pdftotext path]"
 ```
+The output Text file will open in the same path as the pdf.
 
 ### Third
 
